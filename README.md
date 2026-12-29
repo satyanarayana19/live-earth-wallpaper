@@ -20,20 +20,37 @@ A free, open source live wallpaper for macOS. It shows a world map with day and 
 
 ## Download and install
 
-1. Download **[LiveEarth.zip](https://github.com/satyanarayana19/live-earth-wallpaper/releases/latest/download/LiveEarth.zip)**.
-2. Double-click the zip file to open it.
-3. Drag **Live Earth** into your **Applications** folder.
-4. Double-click **Live Earth** to start it.
+You build the app on your own Mac from this code. It takes about a minute.
 
-### If macOS blocks the app
+1. **Install Apple's free command line tools**, if you don't have them or Xcode. Open **Terminal** and run:
 
-The app is not notarised by Apple, so macOS shows a warning the first time. If you are happy to run it:
+   ```bash
+   xcode-select --install
+   ```
 
-1. Close the warning with **Done**.
-2. Open **System Settings > Privacy & Security** and scroll down to **Security**.
-3. Click **Open Anyway** next to the message about Live Earth, then confirm.
+2. **Download the code:**
 
-You only need to do this once for each version. If you would rather not, you can [build it yourself](#build-it-yourself).
+   ```bash
+   git clone https://github.com/satyanarayana19/live-earth-wallpaper.git
+   cd live-earth-wallpaper
+   ```
+
+   Or, without git: click the green **Code** button at the top of this page, choose **Download ZIP**, open it, then type `cd ` in Terminal, drag the folder in, and press Return.
+
+3. **Build the app:**
+
+   ```bash
+   bash build.sh
+   ```
+
+4. **Move it to Applications and start it:**
+
+   ```bash
+   mv "build/Live Earth.app" /Applications/
+   open "/Applications/Live Earth.app"
+   ```
+
+To update later, quit Live Earth, move the old copy to the Trash, then download and build again.
 
 ## Using it
 
@@ -63,20 +80,11 @@ There is no account, tracking or analytics. The map, sun and moon work offline.
 
 Temperatures come from [Open-Meteo](https://open-meteo.com/) about every 30 minutes. The app sends only the fixed positions of the cities on the map, never your location. As with any website, the service can see your IP address. Turn off **Temperatures** to stop these requests.
 
-## Build it yourself
-
-You need Xcode or its command line tools (`xcode-select --install`).
-
-```bash
-git clone https://github.com/satyanarayana19/live-earth-wallpaper.git
-cd live-earth-wallpaper
-./build.sh
-open "build/Live Earth.app"
-```
+## For developers
 
 ### Change the cities
 
-Edit the lists near the top of `Sources/Renderer.swift`, then run `./build.sh` again:
+Edit the lists near the top of `Sources/Renderer.swift`, then run `bash build.sh` again:
 
 - `cities` show a name, time and temperature
 - `indianCities` show a name and temperature only
