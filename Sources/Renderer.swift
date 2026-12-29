@@ -3,9 +3,9 @@ import Metal
 import MetalKit
 import simd
 
-struct Uniforms { var sunMoon = SIMD4<Float>(), moonLight = SIMD4<Float>(), size = SIMD4<Float>(), mouse = SIMD4<Float>(), fx = SIMD4<Float>() }
+struct Uniforms { var sunMoon = SIMD4<Float>(), moonLight = SIMD4<Float>(), size = SIMD4<Float>(), mouse = SIMD4<Float>(), fx = SIMD4<Float>(), fx2 = SIMD4<Float>(), station = SIMD4<Float>() }
 
-struct Effects { var stars = true, glow = true, mouse = true, labels = true, midnight = true, temps = true, comets = true }
+struct Effects { var stars = true, glow = true, mouse = true, labels = true, midnight = true, temps = true, comets = true, aurora = true, clouds = true, station = true }
 
 let cities: [(name: String, lat: Double, lon: Double, zone: String)] = [
     ("Los Angeles", 34.05, -118.24, "America/Los_Angeles"), ("New York", 40.71, -74.01, "America/New_York"),
@@ -21,11 +21,12 @@ let indianCities: [(name: String, lat: Double, lon: Double, left: Bool)] = [
 /// Things every screen can share.
 final class Shared {
     let device: MTLDevice, queue: MTLCommandQueue, basePipe: MTLRenderPipelineState, framePipe: MTLRenderPipelineState
-    let relief: MTLTexture, lights: MTLTexture, moon: MTLTexture, borders: Data
+    let relief: MTLTexture, lights: MTLTexture, moon: MTLTexture, station: MTLTexture, borders: Data, live: LiveSky
 
     init(resources: URL) throws {
         let device = MTLCreateSystemDefaultDevice()!
         self.device = device; queue = device.makeCommandQueue()!
+        live = LiveSky(device: device, queue: queue)
         let lib = try device.makeLibrary(source: shaderSource, options: nil)
         func pipe(_ f: String) throws -> MTLRenderPipelineState {
             let d = MTLRenderPipelineDescriptor()
@@ -39,6 +40,7 @@ final class Shared {
         relief = try l.newTexture(URL: resources.appendingPathComponent("relief.jpg"), options: o)
         lights = try l.newTexture(URL: resources.appendingPathComponent("lights.jpg"), options: o)
         moon = try l.newTexture(URL: resources.appendingPathComponent("moon.jpg"), options: o)
+        station = try l.newTexture(URL: resources.appendingPathComponent("station.png"), options: o)
         borders = try Data(contentsOf: resources.appendingPathComponent("borders.bin"))
     }
 }
@@ -109,6 +111,7 @@ final class Renderer {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "h:mm a · EEE"
         let shadow = NSShadow(); shadow.shadowColor = NSColor(white: 0, alpha: 0.85); shadow.shadowBlurRadius = 3.5 * scale
         if fx.midnight { drawMidnight(c, date, shadow) }
+        if fx.station, let orbit = s.live.station { drawTrail(c, orbit, date) }
         func dot(_ lat: Double, _ lon: Double, _ size: CGFloat) -> CGPoint {
             let p = point(lat, lon), day = sky.sunAltitude(lat: lat, lon: lon) > -0.833, r = size * scale
             c.saveGState()
@@ -136,6 +139,21 @@ final class Renderer {
             text(f.string(from: date), 9.5, .medium, 0.88, 31)
         }
         c.flush(); upload(c, labels)
+    }
+
+    /// Where the Space Station has been during the last 40 minutes, fading out.
+    private func drawTrail(_ c: CGContext, _ orbit: StationOrbit, _ date: Date) {
+        c.saveGState(); c.setLineWidth(1.3 * scale); c.setLineCap(.butt)
+        var last = orbit.below(date)
+        for k in 1...80 {
+            let p = orbit.below(date.addingTimeInterval(Double(k) * -30))
+            if abs(p.lon - last.lon) < 180 {     // skip the jump at the map edge
+                c.setStrokeColor(NSColor(red: 0.62, green: 0.86, blue: 1, alpha: 0.7 * pow(1 - CGFloat(k) / 81, 1.4)).cgColor)
+                c.move(to: point(last.lat, last.lon)); c.addLine(to: point(p.lat, p.lon)); c.strokePath()
+            }
+            last = p
+        }
+        c.restoreGState()
     }
 
     /// The meridian where it is 12:00 AM now. The new date begins on its east (right) side.
@@ -173,7 +191,8 @@ final class Renderer {
 
     func encode(to target: MTLTexture, in cmd: MTLCommandBuffer, date: Date, time: Double, mouse: SIMD3<Float>, fx: Effects) {
         let now = date.timeIntervalSince1970, minute = Int(floor(now / 60))
-        let want = [fx.labels, fx.midnight, fx.temps], weather = Weather.shared.version
+        let orbit = fx.station ? s.live.station : nil
+        let want = [fx.labels, fx.midnight, fx.temps, orbit != nil], weather = Weather.shared.version
         let relabel = minute != labelMinute || want != shown || weather != shownWeather
         let stale = abs(now - baseTime) >= 15 || relabel
         if stale { sky = Sky(date: date) }
@@ -185,6 +204,9 @@ final class Renderer {
         u.size = SIMD4(Float(w), Float(h), Float(scale), Float(time))
         u.mouse = SIMD4(mouse.x, mouse.y, fx.mouse ? mouse.z : 0, 0)
         u.fx = SIMD4(fx.stars ? 1 : 0, fx.glow ? 1 : 0, 1, fx.comets ? 1 : 0)
+        let cloudCount = s.live.cloudCount
+        u.fx2 = SIMD4(fx.aurora && s.live.auroraReady ? 1 : 0, fx.clouds && cloudCount > 1 ? 1 : 0, 0, Float(cloudCount))
+        if let p = orbit?.below(date) { u.station = SIMD4(Float(p.lon / 360 + 0.5), Float(0.5 - p.lat / 180), 1, 0) }
         func pass(_ t: MTLTexture, _ p: MTLRenderPipelineState, _ tex: [MTLTexture]) {
             let d = MTLRenderPassDescriptor()
             d.colorAttachments[0].texture = t; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store
@@ -197,7 +219,7 @@ final class Renderer {
             pass(base, s.basePipe, [s.relief, s.lights, s.moon, land, lines, labels])
             baseTime = now
         }
-        pass(target, s.framePipe, [base])
+        pass(target, s.framePipe, [base, labels, s.live.aurora, s.live.clouds, s.station])
     }
 
     /// Draws one picture to a PNG, used for previews and checks.

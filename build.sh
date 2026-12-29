@@ -14,7 +14,7 @@ cat > "$A/Info.plist" <<P
 <key>CFBundleName</key><string>Live Earth</string>
 <key>CFBundleExecutable</key><string>LiveEarth</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.1</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
