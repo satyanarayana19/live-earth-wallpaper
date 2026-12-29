@@ -1,0 +1,113 @@
+let shaderSource = """
+#include <metal_stdlib>
+using namespace metal;
+struct U {
+    float4 sunMoon;   // sun lat, lon, moon lat, lon (radians)
+    float4 moonLight; // xyz
+    float4 size;      // width, height, points scale, time
+    float4 mouse;     // 0..1 position, strength, unused
+    float4 fx;        // stars, glow, labels, unused
+};
+struct V { float4 pos [[position]]; float2 uv; };
+vertex V vmain(uint i [[vertex_id]]) {
+    float2 p = float2((i << 1) & 2, i & 2);
+    return { float4(p * float2(2, -2) + float2(-1, 1), 0, 1), p };
+}
+constexpr sampler smp(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+constexpr sampler px(filter::linear, address::clamp_to_edge);
+static float hash(float2 p) { p = fract(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+static float2 toUV(float lat, float lon) { return float2(lon / (2 * M_PI_F) + .5, .5 - lat / M_PI_F); }
+// Pixel offset between two map points, going the short way around the globe
+static float2 delta(float2 a, float2 b, float2 size) { float2 d = a - b; d.x -= round(d.x); return d * size; }
+
+// The map itself. Redrawn only every few seconds because it changes slowly.
+fragment float4 baseMap(V in [[stage_in]], constant U& u [[buffer(0)]],
+    texture2d<float> relief [[texture(0)]], texture2d<float> lights [[texture(1)]], texture2d<float> moon [[texture(2)]],
+    texture2d<float> land [[texture(3)]], texture2d<float> lines [[texture(4)]], texture2d<float> labels [[texture(5)]]) {
+    float2 uv = in.uv, size = u.size.xy; float S = u.size.z;
+    float lon = (uv.x - .5) * 2 * M_PI_F, lat = (.5 - uv.y) * M_PI_F;
+    // Sun height at this spot on a round Earth
+    float h = sin(lat) * sin(u.sunMoon.x) + cos(lat) * cos(u.sunMoon.x) * cos(lon - u.sunMoon.y);
+    float alt = asin(clamp(h, -1.0, 1.0)) * 180 / M_PI_F;
+    float L = land.sample(px, uv).r, rel = relief.sample(smp, uv).r;
+
+    // Night, three twilight steps, then daylight that strengthens towards the overhead sun
+    float e = .5;
+    float lit = .09 * smoothstep(-18 - e, -18 + e, alt) + .10 * smoothstep(-12 - e, -12 + e, alt)
+              + .12 * smoothstep(-6 - e, -6 + e, alt) + .20 * smoothstep(-1.2, -.5, alt)
+              + .49 * pow(max(h, 0.0), .6);
+
+    float r2 = pow(rel, .65);
+    float3 landDay = mix(float3(.24, .36, .62), float3(.84, .92, 1.0), smoothstep(.12, 1.0, r2));
+    float3 landNight = mix(float3(.075, .105, .23), float3(.26, .34, .56), smoothstep(.15, .95, r2));
+    float3 seaDay = mix(float3(.01, .40, .86), float3(.12, .60, .95), smoothstep(.1, .5, rel));
+    float3 seaNight = mix(float3(.014, .040, .130), float3(.03, .085, .23), smoothstep(.1, .5, rel));
+    float3 c = mix(mix(seaNight, seaDay, lit), mix(landNight, landDay, lit), L);
+
+    float dark = 1 - smoothstep(-8.0, -.8, alt);
+    float city = lights.sample(smp, uv).r;
+    float cityGlow = lights.sample(smp, uv, level(3)).r;
+    c += dark * (city * float3(1.0, .72, .36) * 1.25 + cityGlow * float3(1.0, .50, .16) * .55);
+    c = mix(c, mix(float3(.45, .60, .95), float3(1), lit), lines.sample(px, uv).r * mix(.30, .42, lit));
+
+    // Golden sunrise/sunset line
+    float d = abs(alt + .833) / max(fwidth(alt), 1e-5) / S;
+    c += float3(1.0, .74, .30) * (.26 * exp(-d / 9) + .10 * exp(-d / 40));
+    c = mix(c, float3(1.0, .90, .62), 1 - smoothstep(.9, 1.9, d));
+
+    // Moon with its real phase
+    float R = 21 * S;
+    float2 m = delta(uv, toUV(u.sunMoon.z, u.sunMoon.w), size); m.y = -m.y;
+    float md = length(m);
+    c += float3(.55, .68, 1.0) * .34 * exp(-max(md - R, 0.0) / (13 * S));
+    if (md < R + 1) {
+        float2 q = m / R; float3 n = float3(q, sqrt(max(0.0, 1 - dot(q, q))));
+        float2 muv = float2(atan2(n.x, n.z) / (2 * M_PI_F) + .5, .5 - asin(clamp(n.y, -1.0, 1.0)) / M_PI_F);
+        float3 tex = moon.sample(smp, muv, level(0)).rgb;
+        float s = smoothstep(-.03, .22, dot(n, u.moonLight.xyz));
+        float3 mc = pow(tex, .75) * 1.35 * s + float3(.045, .055, .10) * (1 - s);
+        c = mix(c, mc, clamp(R - md + .5, 0.0, 1.0));
+    }
+    if (u.fx.z > 0) { float4 t = labels.sample(px, uv); c = c * (1 - t.a) + t.rgb; }
+    c += (hash(in.pos.xy * .017) - .5) / 255;
+    // Alpha remembers where stars may show: dark sea only
+    return float4(saturate(c), (1 - L) * saturate(1 - lit * 2.2) * step(R * 1.2, md));
+}
+
+// Runs every frame: gentle depth, stars, sun glow and pointer light.
+fragment float4 frameMain(V in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> base [[texture(0)]]) {
+    float2 size = u.size.xy; float S = u.size.z, t = u.size.w;
+    float2 shift = (u.mouse.xy - .5) * u.mouse.z;
+    float2 uv = (in.uv - .5) * .994 + .5 + shift * .005;
+    float4 b = base.sample(px, uv); float3 c = b.rgb;
+
+    if (u.fx.x > 0) {
+        float2 p = (in.uv + shift * .014) * size / S; float stars = 0;
+        for (int k = 0; k < 2; k++) {
+            float cell = k == 0 ? 30.0 : 74.0; float2 g = floor(p / cell), f = p - g * cell;
+            float a = hash(g + 17.0 * k + 3.1), a2 = hash(g + 51.7 + k), a3 = hash(g + 91.3 - k);
+            float r = length(f - cell * (.15 + .7 * float2(a2, a3)));
+            float tw = .55 + .45 * sin(t * (.5 + 1.6 * a3) + a2 * 40);
+            float w = k == 0 ? .65 : 1.0;
+            stars += step(.55, a) * tw * (exp(-r * r / (w * w)) * (.35 + .65 * a2) + (k == 1 ? .16 * exp(-r / 2.2) : 0.0));
+        }
+        c += 1.35 * stars * b.a * float3(.80, .88, 1.0);
+    }
+
+    float2 s = delta(uv, toUV(u.sunMoon.x, u.sunMoon.y), size) / S; float sd = length(s);
+    float pulse = u.fx.y > 0 ? sin(t * .8) : 0.0, an = atan2(s.y, s.x);
+    float rays = .5 + .5 * sin(an * 12 + (u.fx.y > 0 ? t * .12 : 0.0));
+    c += float3(1.0, .80, .38) * (.50 + .08 * pulse) * exp(-sd / (30 + 5 * pulse));
+    c += float3(1.0, .90, .55) * .12 * exp(-sd / 130);
+    c += float3(1.0, .86, .45) * rays * rays * .55 * exp(-max(sd - 13, 0.0) / (9 + 2 * pulse));
+    c = mix(c, mix(float3(1.0, .97, .78), float3(1.0, .80, .22), smoothstep(3.0, 13.0, sd)), 1 - smoothstep(12.0, 13.5, sd));
+
+    if (u.mouse.z > 0) {
+        float md = length((in.uv - u.mouse.xy) * size) / S;
+        float g = exp(-md * md / (2 * 95 * 95)) * u.mouse.z;
+        c += c * g * .38 + float3(.02, .045, .09) * g;
+    }
+    c += (hash(in.pos.xy * .013 + .5) - .5) / 255;
+    return float4(saturate(c), 1);
+}
+"""
