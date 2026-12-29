@@ -10,7 +10,7 @@ A free, open source live wallpaper for macOS. It shows a world map with day and 
 - **Day and night:** a golden sunrise/sunset line, twilight bands, seasonal changes at the poles, and city lights at night
 - **12:00 AM line:** a moving line showing where a new date is starting
 - **Cities:** local time and current temperature
-- **Animation:** twinkling stars and a glowing sun
+- **Animation:** twinkling stars, a glowing sun, and passing comets (stars and comets are decorative)
 - **Light on battery:** it pauses when the desktop is covered or the screen is off, and slows down on battery power
 
 ## Requirements
@@ -59,7 +59,7 @@ No window opens. The map appears behind your desktop icons, and a **globe icon**
 | Option | What it does |
 |---|---|
 | Pause / Resume | Stops or restarts the animation |
-| Twinkling Stars, Glowing Sun | Turns each effect on or off |
+| Twinkling Stars, Comets, Glowing Sun | Turns each effect on or off |
 | City Times | Shows or hides the cities |
 | Midnight Line | Shows or hides the 12:00 AM line |
 | Temperatures | Shows or hides temperatures |

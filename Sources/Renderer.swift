@@ -5,7 +5,7 @@ import simd
 
 struct Uniforms { var sunMoon = SIMD4<Float>(), moonLight = SIMD4<Float>(), size = SIMD4<Float>(), mouse = SIMD4<Float>(), fx = SIMD4<Float>() }
 
-struct Effects { var stars = true, glow = true, mouse = true, labels = true, midnight = true, temps = true }
+struct Effects { var stars = true, glow = true, mouse = true, labels = true, midnight = true, temps = true, comets = true }
 
 let cities: [(name: String, lat: Double, lon: Double, zone: String)] = [
     ("Los Angeles", 34.05, -118.24, "America/Los_Angeles"), ("New York", 40.71, -74.01, "America/New_York"),
@@ -94,9 +94,9 @@ final class Renderer {
                     if pen && !(edge && prevEdge) { stroke.addLine(to: p) } else { stroke.move(to: p) }
                     pen = true; prevEdge = edge
                 }
-                poly.closeSubpath()
+                poly.closeSubpath(); stroke.strokePath()   // one outline at a time; a single huge path is very slow
             }
-            flush(); stroke.strokePath()
+            flush()
         }
         upload(fill, land); upload(stroke, lines)
     }
@@ -184,7 +184,7 @@ final class Renderer {
         u.moonLight = SIMD4(Float(sky.moonLight.x), Float(sky.moonLight.y), Float(sky.moonLight.z), 0)
         u.size = SIMD4(Float(w), Float(h), Float(scale), Float(time))
         u.mouse = SIMD4(mouse.x, mouse.y, fx.mouse ? mouse.z : 0, 0)
-        u.fx = SIMD4(fx.stars ? 1 : 0, fx.glow ? 1 : 0, 1, 0)
+        u.fx = SIMD4(fx.stars ? 1 : 0, fx.glow ? 1 : 0, 1, fx.comets ? 1 : 0)
         func pass(_ t: MTLTexture, _ p: MTLRenderPipelineState, _ tex: [MTLTexture]) {
             let d = MTLRenderPassDescriptor()
             d.colorAttachments[0].texture = t; d.colorAttachments[0].loadAction = .dontCare; d.colorAttachments[0].storeAction = .store

@@ -6,7 +6,7 @@ struct U {
     float4 moonLight; // xyz
     float4 size;      // width, height, points scale, time
     float4 mouse;     // 0..1 position, strength, unused
-    float4 fx;        // stars, glow, labels, unused
+    float4 fx;        // stars, glow, labels, comets
 };
 struct V { float4 pos [[position]]; float2 uv; };
 vertex V vmain(uint i [[vertex_id]]) {
@@ -92,6 +92,30 @@ fragment float4 frameMain(V in [[stage_in]], constant U& u [[buffer(0)]], textur
             stars += step(.55, a) * tw * (exp(-r * r / (w * w)) * (.35 + .65 * a2) + (k == 1 ? .16 * exp(-r / 2.2) : 0.0));
         }
         c += 1.35 * stars * b.a * float3(.80, .88, 1.0);
+    }
+
+    // Comets: decorative, one now and then, crossing the night side
+    if (u.fx.w > 0) {
+        float la = (.5 - uv.y) * M_PI_F, lo = (uv.x - .5) * 2 * M_PI_F;
+        float h = sin(la) * sin(u.sunMoon.x) + cos(la) * cos(u.sunMoon.x) * cos(lo - u.sunMoon.y);
+        float night = 1 - smoothstep(-.24, -.04, h);
+        for (int k = 0; k < 2 && night > 0; k++) {
+            float every = k == 0 ? 17.0 : 29.0, lasts = k == 0 ? 7.0 : 9.0;
+            float tk = t + (k == 0 ? 12.0 : 9.5);   // keeps the two from starting together
+            float n = floor(tk / every), go = (tk - n * every) / lasts;
+            if (go > 1) continue;
+            float2 id = float2(n + 3.7, k * 19.3 + 8.1);
+            float a1 = hash(id), a2 = hash(id + 41.3), a3 = hash(id + 77.9);
+            float2 dir = normalize(float2(a1 < .5 ? -1.0 : 1.0, .12 + .38 * a3));
+            float2 mid = float2(u.sunMoon.y / (2 * M_PI_F) + 1 + (a2 - .5) * .16, .22 + .36 * a3);
+            float2 q = (delta(uv, mid, size) - dir * (go - .5) * .36 * size.x) / S;
+            float back = -dot(q, dir), side = abs(dot(q, float2(-dir.y, dir.x))), r = length(q);
+            float wide = 1.1 + max(back, 0.0) * .045;
+            float tail = step(0.0, back) * exp(-back / 62) * exp(-side * side / (wide * wide));
+            float show = night * sin(M_PI_F * go);
+            c += show * (tail * mix(float3(.95, .98, 1.0), float3(.35, .62, 1.0), saturate(back / 90)) * .85
+                       + exp(-r * r / 3.2) * float3(1.0, .98, .92) + exp(-r / 6) * float3(.45, .70, 1.0) * .35);
+        }
     }
 
     float2 s = delta(uv, toUV(u.sunMoon.x, u.sunMoon.y), size) / S; float sd = length(s);

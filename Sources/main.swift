@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         func saved(_ k: String) -> Bool { store.object(forKey: k) as? Bool ?? true }
-        fx = Effects(stars: saved("stars"), glow: saved("glow"), mouse: false, labels: saved("labels"), midnight: saved("midnight"), temps: saved("temps"))
+        fx = Effects(stars: saved("stars"), glow: saved("glow"), mouse: false, labels: saved("labels"), midnight: saved("midnight"), temps: saved("temps"), comets: saved("comets"))
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "globe.asia.australia.fill", accessibilityDescription: "Live Earth")
         item.menu = NSMenu(); item.menu!.delegate = self
@@ -103,7 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let i = NSMenuItem(title: t, action: a, keyEquivalent: ""); i.target = self; i.state = on ? .on : .off; i.representedObject = key; m.addItem(i)
         }
         add(paused ? "Resume" : "Pause", #selector(togglePause)); m.addItem(.separator())
-        add("Twinkling Stars", #selector(toggle(_:)), fx.stars, "stars"); add("Glowing Sun", #selector(toggle(_:)), fx.glow, "glow")
+        add("Twinkling Stars", #selector(toggle(_:)), fx.stars, "stars"); add("Comets", #selector(toggle(_:)), fx.comets, "comets"); add("Glowing Sun", #selector(toggle(_:)), fx.glow, "glow")
         add("City Times", #selector(toggle(_:)), fx.labels, "labels"); add("Midnight Line", #selector(toggle(_:)), fx.midnight, "midnight"); add("Temperatures (Open-Meteo.com)", #selector(toggle(_:)), fx.temps, "temps")
         m.addItem(.separator()); add("Start at Login", #selector(toggleLogin), SMAppService.mainApp.status == .enabled)
         m.addItem(.separator()); add("Quit Live Earth", #selector(quit))
@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func togglePause() { paused.toggle(); refresh() }
     @objc func toggle(_ i: NSMenuItem) {
         guard let k = i.representedObject as? String else { return }
-        switch k { case "stars": fx.stars.toggle(); case "glow": fx.glow.toggle(); case "midnight": fx.midnight.toggle(); case "temps": fx.temps.toggle(); refresh(); default: fx.labels.toggle() }
+        switch k { case "stars": fx.stars.toggle(); case "glow": fx.glow.toggle(); case "comets": fx.comets.toggle(); case "midnight": fx.midnight.toggle(); case "temps": fx.temps.toggle(); refresh(); default: fx.labels.toggle() }
         store.set(i.state == .off, forKey: k)
     }
     @objc func toggleLogin() {
